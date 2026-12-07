@@ -46,7 +46,7 @@ def get_single_file(
         remote_dir = ""
     else:
         remote_dir = os.environ[f"{vendor.upper()}_SRC"]
-    nsdrop_dir = os.environ[f"{vendor.upper()}_DST"]
+    nsdrop_dir = f"NSDROP/vendor_records/{vendor.lower()}"
     fetched_file = vendor_client.get_file(file=file, remote_dir=remote_dir)
     nsdrop_client.put_file(file=fetched_file, dir=nsdrop_dir, remote=True)
     if vendor.upper() in ["EASTVIEW", "LEILA", "AMALIVRE_SASB"]:
@@ -91,7 +91,7 @@ def get_vendor_file_list(
     """
     today = datetime.datetime.now(tz=datetime.timezone.utc)
     vendor = vendor.upper()
-    nsdrop_files = nsdrop_client.list_files(os.environ[f"{vendor}_DST"])
+    nsdrop_files = nsdrop_client.list_files(f"NSDROP/vendor_records/{vendor.lower()}")
     vendor_files = vendor_client.list_file_info(os.environ[f"{vendor}_SRC"])
 
     if vendor == "BAKERTAYLOR_BPL":

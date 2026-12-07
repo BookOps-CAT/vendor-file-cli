@@ -1,26 +1,23 @@
 """This module contains functions in CLI commands."""
 
+import datetime
 import logging
 import logging.handlers
-import datetime
-import os
+
 from file_retriever.errors import FileRetrieverError
+
+from vendor_file_cli.utils import connect
 from vendor_file_cli.validator import (
-    validate_file,
     get_single_file,
     get_vendor_file_list,
+    validate_file,
 )
-from vendor_file_cli.utils import connect
-
 
 logger = logging.getLogger(__name__)
 
 
 def get_vendor_files(
-    vendors: list[str],
-    days: int = 0,
-    hours: int = 0,
-    test: bool = False,
+    vendors: list[str], days: int = 0, hours: int = 0, test: bool = False
 ) -> None:
     """
     Retrieve files from remote server for vendors in `vendor_list`. Forms timedelta
@@ -41,7 +38,7 @@ def get_vendor_files(
 
     """
     for vendor in vendors:
-        vendor_dst = os.environ[f"{vendor.upper()}_DST"]
+        vendor_dst = f"NSDROP/vendor_records/{vendor.lower()}"
         try:
             with connect("nsdrop") as nsdrop_client:
                 with connect(vendor) as vendor_client:
@@ -86,7 +83,7 @@ def validate_files(vendor: str, files: list | None, test: bool) -> None:
     Returns:
         None
     """
-    file_dir = os.environ[f"{vendor.upper()}_DST"]
+    file_dir = f"NSDROP/vendor_records/{vendor.lower()}"
     vendor_file_list = []
     with connect("nsdrop") as nsdrop_client:
         if files and files is not None:

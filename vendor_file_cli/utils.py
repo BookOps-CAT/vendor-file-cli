@@ -102,7 +102,7 @@ def create_logger_dict() -> dict:
                 "defaults": {"app": "vendor_file_cli"},
             },
             "json": {
-                "format": '{"app": "vendor_file_cli", "ascitime": "%(asctime)s", "fileName": "%(name)s", "lineno":"%(lineno)d", "levelname": "%(levelname)s", "message": "%(message)s"}',  # noqa: E501
+                "format": '{"app": "vendor_file_cli", "ascitime": "%(asctime)s", "fileName": "%(name)s", "lineno":"%(lineno)d", "levelname": "%(levelname)s", "message": "%(message)s"}'  # noqa: E501
             },
         },
         "handlers": {
@@ -199,9 +199,6 @@ def load_creds(config_path: Optional[str] = None) -> None:
                 raise ValueError("No credentials found in config file.")
             for k, v in config.items():
                 os.environ[k] = str(v)
-            vendor_list = get_vendor_list()
-            for vendor in vendor_list:
-                os.environ[f"{vendor}_DST"] = f"NSDROP/vendor_records/{vendor.lower()}"
     except ValueError as e:
         logger.error(str(e))
         raise e
