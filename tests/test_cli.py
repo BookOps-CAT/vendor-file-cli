@@ -61,10 +61,7 @@ def test_vendor_file_cli_get_available_vendors(cli_runner):
 
 
 def test_vendor_file_cli_get_recent_vendor_files(cli_runner, caplog):
-    cli_runner.invoke(
-        cli=vendor_file_cli,
-        args=["vendor-files", "-v", "all"],
-    )
+    cli_runner.invoke(cli=vendor_file_cli, args=["vendor-files", "-v", "all"])
     assert "(NSDROP) Connecting to " in caplog.text
     assert "(EASTVIEW) Connecting to " in caplog.text
     assert "(EASTVIEW) Client session closed" in caplog.text
@@ -72,8 +69,7 @@ def test_vendor_file_cli_get_recent_vendor_files(cli_runner, caplog):
 
 def test_vendor_file_cli_get_recent_vendor_files_multiple_vendors(cli_runner, caplog):
     result = cli_runner.invoke(
-        cli=vendor_file_cli,
-        args=["vendor-files", "-v", "eastview", "-v", "leila"],
+        cli=vendor_file_cli, args=["vendor-files", "-v", "eastview", "-v", "leila"]
     )
     assert result.exit_code == 0
     assert "(NSDROP) Connecting to " in caplog.text
@@ -81,37 +77,3 @@ def test_vendor_file_cli_get_recent_vendor_files_multiple_vendors(cli_runner, ca
     assert "(EASTVIEW) Client session closed" in caplog.text
     assert "(LEILA) Connecting to " in caplog.text
     assert "(LEILA) Client session closed" in caplog.text
-
-
-def test_vendor_file_cli_validate_vendor_files(cli_runner, caplog):
-    result = cli_runner.invoke(
-        cli=vendor_file_cli,
-        args=["validate-file", "-v", "eastview", "-f", "foo.mrc"],
-    )
-    assert result.exit_code == 0
-    assert "(NSDROP) Connecting to " in caplog.text
-    assert "(NSDROP) Validating eastview file: foo.mrc" in caplog.text
-
-
-def test_vendor_file_cli_validate_vendor_files_invalid_vendor(cli_runner, caplog):
-    result = cli_runner.invoke(
-        cli=vendor_file_cli,
-        args=["validate-file", "-v", "foo", "-f", "foo.mrc"],
-    )
-    assert result.exit_code == 0
-    assert (
-        "Vendor not supported for validation."
-        "Only EASTVIEW, LEILA, and AMALIVRE_SASB supported." in result.stdout
-    )
-
-
-def test_vendor_file_cli_validate_vendor_files_test(cli_runner, caplog):
-    result = cli_runner.invoke(
-        cli=vendor_file_cli,
-        args=["validate-file", "-v", "eastview", "-f", "foo.mrc", "--test"],
-    )
-    assert result.exit_code == 0
-    assert "(NSDROP) Connecting to " in caplog.text
-    assert "(NSDROP) Validating eastview file: foo.mrc" in caplog.text
-    assert result.exit_code == 0
-    assert "Running in test mode" in caplog.text

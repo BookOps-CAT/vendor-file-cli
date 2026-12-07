@@ -1,4 +1,4 @@
-from vendor_file_cli.commands import get_vendor_files, validate_files
+from vendor_file_cli.commands import get_vendor_files
 
 
 def test_get_vendor_files(stub_client, caplog):
@@ -33,15 +33,3 @@ def test_get_vendor_files_no_files(stub_client, caplog):
     assert "(EASTVIEW) 0 file(s) on EASTVIEW server to copy to NSDROP" in caplog.text
     assert "(EASTVIEW) Client session closed" in caplog.text
     assert "(NSDROP) Client session closed" in caplog.text
-
-
-def test_validate_files(stub_client, caplog):
-    validate_files(vendor="eastview", files=None, test=True)
-    assert "(NSDROP) Connecting to " in caplog.text
-    assert "(NSDROP) Validating eastview file: bar.mrc" in caplog.text
-
-
-def test_validate_files_with_list(stub_client, caplog):
-    validate_files(vendor="eastview", files=["foo.mrc"], test=True)
-    assert "(NSDROP) Connecting to " in caplog.text
-    assert "(NSDROP) Validating eastview file: foo.mrc" in caplog.text

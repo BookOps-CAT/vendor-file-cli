@@ -7,11 +7,7 @@ import logging.handlers
 from file_retriever.errors import FileRetrieverError
 
 from vendor_file_cli.utils import connect
-from vendor_file_cli.validator import (
-    get_single_file,
-    get_vendor_file_list,
-    validate_file,
-)
+from vendor_file_cli.validator import get_single_file, get_vendor_file_list
 
 logger = logging.getLogger(__name__)
 
@@ -67,35 +63,3 @@ def get_vendor_files(
                         )
         except FileRetrieverError:
             continue
-
-
-def validate_files(vendor: str, files: list | None, test: bool) -> None:
-    """
-    Validate files on NSDROP for a specific vendor.
-
-    Args:
-        vendor:
-            name of vendor
-        files:
-            list of file names to validate (default None). If None, all
-            files in the vendor's directory on NSDROP will be validated.
-
-    Returns:
-        None
-    """
-    file_dir = f"NSDROP/vendor_records/{vendor.lower()}"
-    vendor_file_list = []
-    with connect("nsdrop") as nsdrop_client:
-        if files and files is not None:
-            for file in files:
-                vendor_file_list.append(
-                    nsdrop_client.get_file_info(file_name=file, remote_dir=file_dir)
-                )
-        else:
-            vendor_file_list.extend(nsdrop_client.list_file_info(remote_dir=file_dir))
-    for file in vendor_file_list:
-        client = connect("nsdrop")
-        file_obj = client.get_file(file=file, remote_dir=file_dir)
-        logger.debug(f"({client.name}) Validating {vendor} file: {file_obj.file_name}")
-        validate_file(file_obj=file_obj, vendor=vendor, test=test)
-        client.close()

@@ -4,7 +4,7 @@ import os
 
 import click
 
-from vendor_file_cli.commands import get_vendor_files, validate_files
+from vendor_file_cli.commands import get_vendor_files
 from vendor_file_cli.utils import create_logger_dict, get_vendor_list, load_creds
 
 logger = logging.getLogger("vendor_file_cli")
@@ -60,34 +60,6 @@ def get_available_vendors() -> None:
     """List all configured vendors."""
     vendor_list = get_vendor_list()
     click.echo(f"Available vendors: {vendor_list}")
-
-
-@vendor_file_cli.command("validate-file", short_help="Validate vendor file on NSDROP.")
-@click.option("--vendor", "-v", "vendor", help="Which vendor to validate files for.")
-@click.option("--file", "-f", "file", help="The file you would like to validate.")
-@click.option("--test", is_flag=True, help="Run in test mode.")
-def validate_vendor_files(vendor: str, file: str, test: bool) -> None:
-    """
-    Validate files for a specific vendor.
-
-    Args:
-        vendor:
-            name of vendor to validate files for. files will be validated for
-            the specified vendor
-        file:
-            name of file to validate
-    Returns:
-        None
-    """
-    if vendor.upper() not in ["EASTVIEW", "LEILA", "AMALIVRE_SASB"]:
-        click.echo(
-            "Vendor not supported for validation."
-            "Only EASTVIEW, LEILA, and AMALIVRE_SASB supported."
-        )
-        return
-    if test:
-        logger.info("Running in test mode.")
-    validate_files(vendor=vendor, files=[file], test=test)
 
 
 @vendor_file_cli.command(
