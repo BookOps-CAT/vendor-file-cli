@@ -13,7 +13,10 @@ logger = logging.getLogger("vendor_file_cli")
 @click.group
 def vendor_file_cli() -> None:
     """CLI for retrieving and validating files from vendor FTP/SFTP servers."""
-    if any("NSDROP" in i for i in os.environ.keys()) is False:
+    if (
+        not os.getenv("GITHUB_ACTIONS")
+        and any("NSDROP" in i for i in os.environ.keys()) is False
+    ):
         logger.debug(
             "Vendor credentials not in environment variables. Loading from file."
         )
@@ -24,8 +27,7 @@ def vendor_file_cli() -> None:
 
 
 @vendor_file_cli.command(
-    "all-vendor-files",
-    short_help="Retrieve and validate files that are not in NSDROP.",
+    "all-vendor-files", short_help="Retrieve and validate files that are not in NSDROP."
 )
 @click.option("--test", is_flag=True, help="Run in test mode.")
 def get_all_vendor_files(test) -> None:
@@ -60,22 +62,9 @@ def get_available_vendors() -> None:
     click.echo(f"Available vendors: {vendor_list}")
 
 
-@vendor_file_cli.command(
-    "validate-file",
-    short_help="Validate vendor file on NSDROP.",
-)
-@click.option(
-    "--vendor",
-    "-v",
-    "vendor",
-    help="Which vendor to validate files for.",
-)
-@click.option(
-    "--file",
-    "-f",
-    "file",
-    help="The file you would like to validate.",
-)
+@vendor_file_cli.command("validate-file", short_help="Validate vendor file on NSDROP.")
+@click.option("--vendor", "-v", "vendor", help="Which vendor to validate files for.")
+@click.option("--file", "-f", "file", help="The file you would like to validate.")
 @click.option("--test", is_flag=True, help="Run in test mode.")
 def validate_vendor_files(vendor: str, file: str, test: bool) -> None:
     """
@@ -102,8 +91,7 @@ def validate_vendor_files(vendor: str, file: str, test: bool) -> None:
 
 
 @vendor_file_cli.command(
-    "vendor-files",
-    short_help="Retrieve files from remote server based on timedelta.",
+    "vendor-files", short_help="Retrieve files from remote server based on timedelta."
 )
 @click.option(
     "--vendor",
