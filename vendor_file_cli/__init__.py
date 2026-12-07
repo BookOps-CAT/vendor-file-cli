@@ -136,9 +136,8 @@ def get_recent_vendor_files(vendor: str, days: int, hours: int) -> None:
         None
 
     """
-    all_available_vendors = get_vendor_list()
     if "all" in vendor:
-        vendor_list = all_available_vendors
+        vendor_list = get_vendor_list()
     else:
         vendor_list = [i.upper() for i in vendor]
     get_vendor_files(vendors=vendor_list, days=days, hours=hours)
