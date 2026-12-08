@@ -19,19 +19,9 @@ def test_vendor_file_cli():
     assert runner.get_default_prog_name(vendor_file_cli) == "vendor-file-cli"
 
 
-def test_vendor_file_cli_get_all_vendor_files(cli_runner, caplog):
-    result = cli_runner.invoke(cli=vendor_file_cli, args=["all-vendor-files"])
-    assert result.exit_code == 0
-    assert "(NSDROP) Connecting to " in caplog.text
-    assert "(EASTVIEW) Connecting to " in caplog.text
-    assert "(EASTVIEW) Client session closed" in caplog.text
-    assert "(MIDWEST_NYPL) Connecting to " in caplog.text
-    assert "(MIDWEST_NYPL) Client session closed" in caplog.text
-
-
 def test_vendor_file_cli_get_all_vendor_files_no_creds(mocker, cli_runner, caplog):
     mocker.patch.dict(os.environ, {}, clear=True)
-    cli_runner.invoke(cli=vendor_file_cli, args=["all-vendor-files"])
+    cli_runner.invoke(cli=vendor_file_cli, args=["vendor-files", "-v", "eastview"])
     assert (
         "vendor_file_cli",
         10,
@@ -44,36 +34,8 @@ def test_vendor_file_cli_get_all_vendor_files_no_creds(mocker, cli_runner, caplo
     ) in caplog.record_tuples
 
 
-def test_vendor_file_cli_get_all_vendor_files_test(cli_runner, caplog):
-    result = cli_runner.invoke(cli=vendor_file_cli, args=["all-vendor-files", "--test"])
-    assert result.exit_code == 0
-    assert "Running in test mode" in caplog.text
-
-
-def test_vendor_file_cli_get_available_vendors(cli_runner):
-    result = cli_runner.invoke(cli=vendor_file_cli, args=["available-vendors"])
-    assert result.exit_code == 0
-    assert "Available vendors: " in result.stdout
-    assert (
-        "Available vendors: ['EASTVIEW', 'LEILA', 'MIDWEST_NYPL', 'BAKERTAYLOR_BPL']"
-        in result.stdout
-    )
-
-
 def test_vendor_file_cli_get_recent_vendor_files(cli_runner, caplog):
-    cli_runner.invoke(cli=vendor_file_cli, args=["vendor-files", "-v", "all"])
+    cli_runner.invoke(cli=vendor_file_cli, args=["vendor-files", "-v", "eastview"])
     assert "(NSDROP) Connecting to " in caplog.text
     assert "(EASTVIEW) Connecting to " in caplog.text
     assert "(EASTVIEW) Client session closed" in caplog.text
-
-
-def test_vendor_file_cli_get_recent_vendor_files_multiple_vendors(cli_runner, caplog):
-    result = cli_runner.invoke(
-        cli=vendor_file_cli, args=["vendor-files", "-v", "eastview", "-v", "leila"]
-    )
-    assert result.exit_code == 0
-    assert "(NSDROP) Connecting to " in caplog.text
-    assert "(EASTVIEW) Connecting to " in caplog.text
-    assert "(EASTVIEW) Client session closed" in caplog.text
-    assert "(LEILA) Connecting to " in caplog.text
-    assert "(LEILA) Client session closed" in caplog.text

@@ -5,7 +5,7 @@ import os
 import click
 
 from vendor_file_cli.commands import get_vendor_files
-from vendor_file_cli.utils import create_logger_dict, get_vendor_list, load_creds
+from vendor_file_cli.utils import create_logger_dict, load_creds
 
 logger = logging.getLogger("vendor_file_cli")
 
@@ -27,51 +27,10 @@ def vendor_file_cli() -> None:
 
 
 @vendor_file_cli.command(
-    "all-vendor-files", short_help="Retrieve and validate files that are not in NSDROP."
-)
-@click.option("--test", is_flag=True, help="Run in test mode.")
-def get_all_vendor_files(test) -> None:
-    """
-    Retrieve files from vendor server which were created in last year and are not
-    present in vendor's NSDROP directory. Creates list of files on vendor server
-    and list of files in NSDROP directory. Copies files from vendor server to NSDROP
-    directory if they are not already present. Validates files for Eastview, Leila,
-    and Amalivre (SASB) before copying them to NSDROP and writes output of validation
-    to google sheet. Files are copied to NSDROP/vendor_records/{vendor_name}.
-
-    If test flag is passed, the output of any validation is written to a test sheet.
-
-    Args:
-        test: flag to run in test mode
-
-    Returns:
-        None
-
-    """
-    if test:
-        logger.info("Running in test mode.")
-
-    vendor_list = get_vendor_list()
-    get_vendor_files(vendors=vendor_list, days=30, test=test)
-
-
-@vendor_file_cli.command("available-vendors", short_help="List all configured vendors.")
-def get_available_vendors() -> None:
-    """List all configured vendors."""
-    vendor_list = get_vendor_list()
-    click.echo(f"Available vendors: {vendor_list}")
-
-
-@vendor_file_cli.command(
     "vendor-files", short_help="Retrieve files from remote server based on timedelta."
 )
 @click.option(
-    "--vendor",
-    "-v",
-    "vendor",
-    type=str,
-    multiple=True,
-    help="Vendor to retrieve files for.",
+    "--vendor", "-v", "vendor", type=str, help="Vendor to retrieve files for."
 )
 @click.option(
     "--days",
@@ -95,10 +54,7 @@ def get_recent_vendor_files(vendor: str, days: int, hours: int) -> None:
 
     Args:
         vendor:
-            name of vendor to retrieve files from. if 'all' then all vendors
-            listed in config file will be included, otherwise multiple values
-            can be passed and each will be added to a list. files will be
-            retrieved for each vendor in the list
+            name of vendor to retrieve files from
         days:
             number of days to go back and retrieve files from
         hours:
@@ -108,12 +64,8 @@ def get_recent_vendor_files(vendor: str, days: int, hours: int) -> None:
         None
 
     """
-    if "all" in vendor:
-        vendor_list = get_vendor_list()
-    else:
-        vendor_list = [i.upper() for i in vendor]
-    get_vendor_files(vendors=vendor_list, days=days, hours=hours)
+    get_vendor_files(vendor=vendor, days=days, hours=hours)
 
 
-def main():
+def main() -> None:
     vendor_file_cli()

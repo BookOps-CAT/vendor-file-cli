@@ -40,12 +40,7 @@ def get_single_file(
         None
 
     """
-    if vendor.lower() == "bakertaylor_bpl" and file.file_name.startswith(
-        ("ADD", "NEW")
-    ):
-        remote_dir = ""
-    else:
-        remote_dir = os.environ[f"{vendor.upper()}_SRC"]
+    remote_dir = os.environ[f"{vendor.upper()}_SRC"]
     nsdrop_dir = f"NSDROP/vendor_records/{vendor.lower()}"
     fetched_file = vendor_client.get_file(file=file, remote_dir=remote_dir)
     nsdrop_client.put_file(file=fetched_file, dir=nsdrop_dir, remote=True)
@@ -69,11 +64,6 @@ def get_vendor_file_list(
     includes files that are not already present in the NSDROP directory. The
     list of files is filtered based on the timedelta provided.
 
-    If the vendor is BAKERTAYLOR_NYPL, the root directory of the is also checked
-    for files that are not in the NSDROP directory. This is because the
-    BAKERTAYLOR_NYPL server has multiple directories that contain files that
-    need to be copied to NSDROP.
-
     If the vendor is MIDWEST_NYPL, the directories are compared using just
     the file names and then a list of FileInfo objects is created from the
     list of file names. This is due to the fact that there are nearly 10k files
@@ -93,9 +83,6 @@ def get_vendor_file_list(
     vendor = vendor.upper()
     nsdrop_files = nsdrop_client.list_files(f"NSDROP/vendor_records/{vendor.lower()}")
     vendor_files = vendor_client.list_file_info(os.environ[f"{vendor}_SRC"])
-
-    if vendor == "BAKERTAYLOR_BPL":
-        vendor_files.extend(vendor_client.list_file_info(""))
 
     return [
         i
