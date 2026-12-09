@@ -1,10 +1,11 @@
+"""Validation functions for commands."""
+
 import datetime
+import io
 import logging
-import os
 from collections import defaultdict
 from typing import Any
 
-from file_retriever import Client, File, FileInfo
 from pydantic import ValidationError
 from pymarc import Record
 from record_validator.marc_errors import MarcValidationError
@@ -19,86 +20,17 @@ from vendor_file_cli.utils import (
 logger = logging.getLogger(__name__)
 
 
-def get_single_file(
-    vendor: str,
-    file: FileInfo,
-    vendor_client: Client,
-    nsdrop_client: Client,
-    test: bool,
-) -> File:
-    """
-    Get a file from a vendor server and copy it to the vendor's NSDROP directory.
-    Validates the file if the vendor is EASTVIEW, LEILA, or AMALIVRE_SASB.
+def validate_file(file: str, file_stream: io.BytesIO, vendor: str, test: bool) -> dict:
+    """Validate a file of MARC records and output to google sheet.
 
     Args:
-        vendor: name of vendor
-        file: `FileInfo` object representing the file to retrieve
-        vendor_client: `Client` object for the vendor server
-        nsdrop_client: `Client` object for the NSDROP server
-
-    Returns:
-        None
-
-    """
-    remote_dir = os.environ[f"{vendor.upper()}_SRC"]
-    nsdrop_dir = f"NSDROP/vendor_records/{vendor.lower()}"
-    fetched_file = vendor_client.get_file(file=file, remote_dir=remote_dir)
-    nsdrop_client.put_file(file=fetched_file, dir=nsdrop_dir, remote=True)
-    if vendor.upper() in ["EASTVIEW", "LEILA", "AMALIVRE_SASB"]:
-        logger.debug(
-            f"({nsdrop_client.name}) Validating {vendor} file: {fetched_file.file_name}"
-        )
-        validate_file(file_obj=fetched_file, vendor=vendor, test=test)
-    return fetched_file
-
-
-def get_vendor_file_list(
-    vendor: str,
-    timedelta: datetime.timedelta,
-    nsdrop_client: Client,
-    vendor_client: Client,
-) -> list[FileInfo]:
-    """
-    Create list of files to retrieve from vendor server. Compares list of files
-    on vendor server to list of files in vendor's directory on NSDROP. Only
-    includes files that are not already present in the NSDROP directory. The
-    list of files is filtered based on the timedelta provided.
-
-    Args:
-
-        vendor: name of vendor
-        timedelta: timedelta object representing the time period to retrieve files from
-        nsdrop_client: `Client` object for the NSDROP server
-        vendor_client: `Client` object for the vendor server
-
-    Returns:
-        list of `FileInfo` objects representing files to retrieve from the vendor server
-    """
-    today = datetime.datetime.now(tz=datetime.timezone.utc)
-    vendor = vendor.upper()
-    nsdrop_files = nsdrop_client.list_files(f"NSDROP/vendor_records/{vendor.lower()}")
-    vendor_files = vendor_client.list_file_info(os.environ[f"{vendor}_SRC"])
-
-    return [
-        i
-        for i in vendor_files
-        if i.file_name not in nsdrop_files
-        and datetime.datetime.fromtimestamp(i.file_mtime, tz=datetime.timezone.utc)
-        >= today - timedelta
-    ]
-
-
-def validate_file(file_obj: File, vendor: str, test: bool) -> dict:
-    """
-    Validate a file of MARC records and output to google sheet.
-
-    Args:
-        file_obj: `File` object representing the file to validate.
+        file: name of file to validate
+        file_stream: `io.BytesIO` object representing the file data to validate.
         vendor: name of vendor to validate file for.
-        write: whether to write the validation results to the google sheet.
+        test: whether to run in test mode (ie. whether to write to test spreadsheet)
 
     Returns:
-        dictionary containing validation output for the file.
+        dictionary containing validation results.
 
     """
     if "AMALIVRE" in vendor.upper():
@@ -109,8 +41,8 @@ def validate_file(file_obj: File, vendor: str, test: bool) -> dict:
         vendor_code = "LEILA"
     else:
         vendor_code = vendor.upper()
-    record_count = len([i for i in read_marc_file_stream(file_obj)])
-    reader = read_marc_file_stream(file_obj)
+    record_count = len(list(read_marc_file_stream(file_stream)))
+    reader = read_marc_file_stream(file_stream)
     record_n = 1
     out_dict = defaultdict(list)
     for record in reader:
@@ -119,9 +51,9 @@ def validate_file(file_obj: File, vendor: str, test: bool) -> dict:
             {
                 "record_number": f"{record_n} of {record_count}",
                 "control_number": get_control_number(record),
-                "file_name": file_obj.file_name,
+                "file_name": file,
                 "vendor_code": vendor_code,
-                "validation_date": datetime.datetime.today().strftime(
+                "validation_date": datetime.datetime.now().strftime(
                     "%Y-%m-%d %I:%M:%S"
                 ),
             }
@@ -134,16 +66,17 @@ def validate_file(file_obj: File, vendor: str, test: bool) -> dict:
 
 
 def validate_single_record(record: Record) -> dict[str, Any]:
-    """
-    Validate a single MARC record using the RecordModel. If the record is invalid,
-    return a dictionary with the error information. If the record is valid, return
-    a dictionary with the validation information.
+    """Validate a single MARC record.
+
+    If the record is invalid, return a dictionary with the error information.
+    If the record is valid, return a dictionary with the validation information.
 
     Args:
-        record: pymarc.Record object representing the record to validate.
+        record: `pymarc.Record` object representing the record to validate.
 
     Returns:
         dictionary with validation output.
+
     """
     out: dict[str, Any]
     try:

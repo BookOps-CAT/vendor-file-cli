@@ -1,27 +1,19 @@
 import datetime
 import ftplib
-import io
 import os
 
+import paramiko
 import pytest
 from click.testing import CliRunner
-from file_retriever import Client, File, FileInfo
-from pydantic_core import InitErrorDetails, ValidationError
+from google.oauth2.credentials import Credentials
+from google_auth_oauthlib.flow import InstalledAppFlow  # type: ignore
+from paramiko import SSHClient
 from pymarc import Field, Indicators, Record, Subfield
 
 
 @pytest.fixture(autouse=True)
 def set_caplog_level(caplog):
     caplog.set_level("DEBUG")
-
-
-class StubFileInfo(FileInfo):
-    def __init__(self, file_name: str | None = None):
-        today = datetime.datetime.now(tz=datetime.timezone.utc)
-        mtime = (today - datetime.timedelta(days=10)).timestamp()
-        if file_name is None:
-            file_name = "foo.mrc"
-        super().__init__(file_name, mtime, 33188, 140401, 0, 0, None)
 
 
 def stub_marc() -> Record:
@@ -43,78 +35,82 @@ def stub_record() -> Record:
     return stub_marc()
 
 
-@pytest.fixture
-def stub_file_info() -> FileInfo:
-    return StubFileInfo(file_name="foo.mrc")
+class FakeUtcNow(datetime.datetime):
+    @classmethod
+    def now(cls, tz=datetime.UTC):
+        return cls(2024, 6, 1, 1, 0, 0, 0, datetime.UTC)
 
 
-@pytest.fixture
-def stub_file(stub_file_info, mock_valid_record) -> File:
-    return File.from_fileinfo(stub_file_info, io.BytesIO(stub_marc().as_marc21()))
+class MockStatData:
+    """Properties for a mock file object."""
+
+    def __init__(self):
+        self.filename = "foo.mrc"
+        self.st_mtime = 1704070800
+        self.st_mode = 33188
+        self.st_atime = None
+        self.st_gid = 0
+        self.st_uid = 0
+        self.st_size = 140401
 
 
-@pytest.fixture
-def mock_valid_record(monkeypatch, stub_record) -> Record:
-    def mock_validation(*args, **kwargs):
+class MockFTP:
+    """Mock response from FTP server for a successful login"""
+
+    def __init__(self, *args, **kwargs):
+        self.connection = "foo"
+
+    def close(self, *args, **kwargs) -> None:
+        self.connection = None
+
+    def connect(self, *args, **kwargs) -> None:
         pass
 
-    monkeypatch.setattr("vendor_file_cli.validator.RecordModel", mock_validation)
-    return stub_record
-
-
-@pytest.fixture
-def mock_invalid_record(monkeypatch, stub_record) -> Record:
-    def mock_validation(*args, **kwargs):
-        errors = [InitErrorDetails(type="missing", loc=("fields", "960"), msg="foo")]
-        raise ValidationError.from_exception_data("list", errors)
-
-    monkeypatch.setattr("vendor_file_cli.validator.RecordModel", mock_validation)
-    return stub_record
-
-
-class MockSession:
-    def _check_dir(self, *args, **kwargs):
+    def login(self, *args, **kwargs) -> None:
         pass
 
-    def _is_file(self, dir, file_name, *args, **kwargs) -> bool:
-        return True
+    def mlsd(self, *args, **kwargs) -> tuple:
+        raise ftplib.error_perm
+
+    def nlst(self, *args, **kwargs) -> list[str]:
+        return ["foo.mrc"]
+
+    def retrbinary(self, *args, **kwargs) -> bytes:
+        file = stub_marc().as_marc21()
+        return args[1](file)
+
+    def size(self, *args, **kwargs) -> int:
+        return 140401
+
+    def voidcmd(self, *args, **kwargs) -> str:
+        return "213 20240101010000"
+
+
+class MockSFTPClient:
+    def __init__(self, *args, **kwargs):
+        self.connection = "foo"
 
     def close(self, *args, **kwargs):
-        pass
+        self.connection = None
 
-    def fetch_file(self, file, *args, **kwargs) -> File:
-        return File.from_fileinfo(file, io.BytesIO(stub_marc().as_marc21()))
+    def getfo(self, *args, **kwargs):
+        return stub_marc().as_marc21()
 
-    def get_file_data(self, file_name, *args, **kwargs) -> FileInfo:
-        return StubFileInfo(file_name=file_name)
-
-    def is_active(self, *args, **kwargs) -> bool:
-        return True
-
-    def list_file_data(self, dir, *args, **kwargs) -> list[FileInfo]:
-        if "NSDROP" in dir:
-            return [StubFileInfo(file_name="bar.mrc")]
-        else:
-            return [StubFileInfo(file_name="foo.mrc")]
-
-    def list_file_names(self, dir, *args, **kwargs) -> list[str]:
+    def listdir(self, dir, *args, **kwargs):
         if "NSDROP" in dir:
             return ["bar.mrc"]
         else:
             return ["foo.mrc"]
 
-    def write_file(self, file, *args, **kwargs) -> FileInfo:
-        return StubFileInfo(file_name=file.file_name)
+    def listdir_attr(self, *args, **kwargs):
+        return [MockStatData()]
+
+    def putfo(self, *args, **kwargs):
+        pass
 
 
 @pytest.fixture
-def stub_client(monkeypatch, mock_sheet_config):
-    original_connect_to_server = Client._Client__connect_to_server
-
-    def mock_connect_to_server(self, username, password):
-        original_connect_to_server(self, username, password)
-        return MockSession()
-
+def stub_client(monkeypatch, mock_sheet_service):
     def stub_response(*args, **kwargs):
         pass
 
@@ -122,34 +118,46 @@ def stub_client(monkeypatch, mock_sheet_config):
     monkeypatch.setattr("ftplib.FTP.login", stub_response)
     monkeypatch.setattr("paramiko.SSHClient.connect", stub_response)
     monkeypatch.setattr("paramiko.SSHClient.load_system_host_keys", stub_response)
-    monkeypatch.setattr("paramiko.SSHClient.open_sftp", stub_response)
-    monkeypatch.setattr(Client, "_Client__connect_to_server", mock_connect_to_server)
-    monkeypatch.setattr(Client, "check_file", lambda *args, **kwargs: False)
+    monkeypatch.setattr("paramiko.SSHClient.set_missing_host_key_policy", stub_response)
+    monkeypatch.setattr(SSHClient, "open_sftp", MockSFTPClient)
+    monkeypatch.setattr(datetime, "datetime", FakeUtcNow)
+    monkeypatch.setattr(ftplib, "FTP", MockFTP)
     monkeypatch.setattr("vendor_file_cli.validator.write_data_to_sheet", stub_response)
     monkeypatch.setattr(os.path, "isfile", lambda *args, **kwargs: True)
 
-    def stub_client_response(name):
-        return Client(
-            name=name.upper(),
-            username=os.environ[f"{name.upper()}_USER"],
-            password=os.environ[f"{name.upper()}_PASSWORD"],
-            host=os.environ[f"{name.upper()}_HOST"],
-            port=os.environ[f"{name.upper()}_PORT"],
-        )
 
-    return stub_client_response
+@pytest.fixture
+def stub_client_mlsd(monkeypatch, stub_client):
+    def stub_response(*args, **kwargs):
+        return [
+            (
+                "foo.mrc",
+                {
+                    "size": 140401,
+                    "type": "file",
+                    "modify": 1704070800,
+                    "unix.mode": "0644",
+                },
+            )
+        ]
+
+    monkeypatch.setattr(MockFTP, "mlsd", stub_response)
 
 
 @pytest.fixture
 def stub_client_auth_error(monkeypatch, stub_client):
-    def mock_connect_to_server(*args, **kwargs):
+    def mock_error_perm(*args, **kwargs):
         raise ftplib.error_perm
 
-    monkeypatch.setattr("ftplib.FTP.login", mock_connect_to_server)
+    def mock_ssh_error(*args, **kwargs):
+        raise paramiko.SSHException
+
+    monkeypatch.setattr("ftplib.FTP.login", mock_error_perm)
+    monkeypatch.setattr("paramiko.SSHClient.connect", mock_ssh_error)
 
 
 @pytest.fixture
-def mock_vendor_creds() -> str:
+def mock_open_file(mocker) -> None:
     vendors = ["NSDROP", "EASTVIEW", "LEILA", "MIDWEST_NYPL", "BAKERTAYLOR_BPL"]
     env = {}
     for vendor in vendors:
@@ -161,28 +169,14 @@ def mock_vendor_creds() -> str:
         env[f"{vendor}_DST"] = f"NSDROP/vendor_records/{vendor.lower()}"
     env["NSDROP_PORT"] = "22"
     env["EASTVIEW_PORT"] = "22"
-    yaml_string = ""
     for k, v in env.items():
         os.environ[k] = v
-        yaml_string += f"{k}: {v}\n"
-    return yaml_string
-
-
-@pytest.fixture
-def mock_open_file(mock_vendor_creds, mocker) -> None:
-    m = mocker.mock_open(read_data=mock_vendor_creds)
+    mock_yaml = mocker.Mock(return_value=env)
+    mocker.patch("vendor_file_cli.utils.yaml.safe_load", mock_yaml)
+    m = mocker.mock_open()
     mocker.patch("vendor_file_cli.utils.open", m)
     mocker.patch.dict(os.environ, {"USERPROFILE": "test"})
     mocker.patch("os.path.exists", lambda *args, **kwargs: True)
-
-
-@pytest.fixture
-def unset_env_var(monkeypatch, mock_vendor_creds) -> None:
-    keys = ["NSDROP", "EASTVIEW", "LEILA", "MIDWEST_NYPL", "BAKERTAYLOR_BPL"]
-    env_vars = os.environ.keys()
-    for var in env_vars:
-        if any(key in var for key in keys):
-            monkeypatch.delenv(var, raising=False)
 
 
 @pytest.fixture
@@ -198,11 +192,11 @@ class MockCreds:
         self.refresh_token = "bar"
 
     @property
-    def valid(self, *args, **kwargs):
+    def valid(self):
         return True
 
     @property
-    def expired(self, *args, **kwargs):
+    def expired(self):
         return False
 
     def refresh(self, *args, **kwargs):
@@ -217,21 +211,19 @@ class MockCreds:
 
 
 @pytest.fixture
-def mock_sheet_config(monkeypatch, mock_open_file):
-    def build_sheet(*args, **kwargs):
-        return MockResource()
+def mock_sheet_config(monkeypatch) -> None:
+    def mock_creds(*args, **kwargs):
+        return MockCreds()
 
-    monkeypatch.setattr("googleapiclient.discovery.build", build_sheet)
-    monkeypatch.setattr("googleapiclient.discovery.build_from_document", build_sheet)
-    monkeypatch.setattr(
-        "google.oauth2.credentials.Credentials.from_authorized_user_info",
-        lambda *args, **kwargs: MockCreds(),
-    )
-    monkeypatch.setattr("vendor_file_cli.utils.load_creds", lambda *args: None)
-    monkeypatch.setenv("GOOGLE_SHEET_TOKEN", "foo")
-    monkeypatch.setenv("GOOGLE_SHEET_REFRESH_TOKEN", "bar")
-    monkeypatch.setenv("GOOGLE_SHEET_CLIENT_ID", "baz")
-    monkeypatch.setenv("GOOGLE_SHEET_CLIENT_SECRET", "qux")
+    monkeypatch.setattr(Credentials, "from_authorized_user_info", mock_creds)
+
+
+@pytest.fixture
+def mock_sheet_service(mocker, mock_sheet_config, mock_open_file) -> None:
+    mock = mocker.Mock()
+    mocker.patch("googleapiclient.discovery.build", mock)
+    mocker.patch("googleapiclient.discovery.build_from_document", mock)
+    mocker.patch("vendor_file_cli.utils.configure_sheet", mock)
 
 
 @pytest.fixture
@@ -242,42 +234,14 @@ def mock_sheet_config_expired_creds(monkeypatch, mock_sheet_config):
 
 @pytest.fixture
 def mock_sheet_config_no_creds(monkeypatch, mock_sheet_config):
-    monkeypatch.setattr(
-        "google_auth_oauthlib.flow.InstalledAppFlow.from_client_config",
-        lambda *args, **kwargs: MockCreds(),
-    )
-    monkeypatch.setattr(
-        "google.oauth2.credentials.Credentials.from_authorized_user_info",
-        lambda *args, **kwargs: None,
-    )
+    def mock_creds(*args, **kwargs):
+        return MockCreds()
 
+    def null_return(*args, **kwargs):
+        pass
 
-@pytest.fixture
-def mock_sheet_config_invalid_creds(monkeypatch, mock_sheet_config):
-    def mock_error(*args, **kwargs):
-        raise ValueError
-
-    monkeypatch.setattr(
-        "google.oauth2.credentials.Credentials.from_authorized_user_info", mock_error
-    )
-
-
-class MockResource:
-    def __init__(self):
-        self.spreadsheetId = "foo"
-        self.range = "bar"
-
-    def append(self, *args, **kwargs):
-        return self
-
-    def execute(self, *args, **kwargs):
-        return dict(spreadsheetId=self.spreadsheetId, tableRange=self.range)
-
-    def spreadsheets(self, *args, **kwargs):
-        return self
-
-    def values(self, *args, **kwargs):
-        return self
+    monkeypatch.setattr(InstalledAppFlow, "from_client_config", mock_creds)
+    monkeypatch.setattr(Credentials, "from_authorized_user_info", null_return)
 
 
 @pytest.fixture

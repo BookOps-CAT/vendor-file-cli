@@ -1,94 +1,29 @@
-import datetime
+import io
+
 import pytest
-from vendor_file_cli.validator import (
-    get_single_file,
-    get_vendor_file_list,
-    validate_file,
-    validate_single_record,
-)
+from pydantic_core import InitErrorDetails, ValidationError
+from pymarc import Record
+
+from vendor_file_cli.validator import validate_file, validate_single_record
 
 
-@pytest.mark.parametrize("vendor", ["midwest_nypl", "bakertaylor_bpl"])
-def test_get_single_file_no_validation(stub_client, stub_file_info, vendor, caplog):
-    vendor_client = stub_client(vendor)
-    nsdrop_client = stub_client("nsdrop")
-    get_single_file(
-        vendor=vendor,
-        file=stub_file_info,
-        vendor_client=vendor_client,
-        nsdrop_client=nsdrop_client,
-        test=True,
-    )
-    assert (
-        f"({vendor.upper()}) Connecting to ftp.{vendor}.com via FTP client"
-        in caplog.text
-    )
-    assert "(NSDROP) Connecting to ftp.nsdrop.com via SFTP client" in caplog.text
-    assert f"(NSDROP) Validating {vendor} file: foo.mrc" not in caplog.text
-    assert (
-        f"(NSDROP) Writing foo.mrc to `NSDROP/vendor_records/{vendor}`" in caplog.text
-    )
+@pytest.fixture
+def mock_valid_record(monkeypatch, stub_record) -> Record:
+    def mock_validation(*args, **kwargs):
+        pass
+
+    monkeypatch.setattr("vendor_file_cli.validator.RecordModel", mock_validation)
+    return stub_record
 
 
-def test_get_single_file_with_validation(stub_client, stub_file_info, caplog):
-    vendor_client = stub_client("eastview")
-    nsdrop_client = stub_client("nsdrop")
-    get_single_file(
-        vendor="eastview",
-        file=stub_file_info,
-        vendor_client=vendor_client,
-        nsdrop_client=nsdrop_client,
-        test=True,
-    )
-    assert "(EASTVIEW) Connecting to ftp.eastview.com via SFTP client" in caplog.text
-    assert "(NSDROP) Connecting to ftp.nsdrop.com via SFTP client" in caplog.text
-    assert "(NSDROP) Validating eastview file: foo.mrc" in caplog.text
-    assert "(NSDROP) Writing foo.mrc to `NSDROP/vendor_records/eastview`" in caplog.text
+@pytest.fixture
+def mock_invalid_record(monkeypatch, stub_record) -> Record:
+    def mock_validation(*args, **kwargs):
+        errors = [InitErrorDetails(type="missing", loc=("fields", "960"), msg="foo")]
+        raise ValidationError.from_exception_data("list", errors)
 
-
-def test_get_single_file_bakertaylor_bpl_root(stub_client, stub_file_info, caplog):
-    vendor_client = stub_client("bakertaylor_bpl")
-    nsdrop_client = stub_client("nsdrop")
-    stub_file_info.file_name = "ADDfoo.mrc"
-    get_single_file(
-        vendor="bakertaylor_bpl",
-        file=stub_file_info,
-        vendor_client=vendor_client,
-        nsdrop_client=nsdrop_client,
-        test=True,
-    )
-    assert (
-        "(BAKERTAYLOR_BPL) Connecting to ftp.bakertaylor_bpl.com via FTP client"
-        in caplog.text
-    )
-    assert "(NSDROP) Connecting to ftp.nsdrop.com via SFTP client" in caplog.text
-    assert (
-        "(NSDROP) Writing ADDfoo.mrc to `NSDROP/vendor_records/bakertaylor_bpl`"
-        in caplog.text
-    )
-
-
-@pytest.mark.parametrize("vendor", ["midwest_nypl", "bakertaylor_bpl"])
-def test_get_vendor_file_list(stub_client, vendor, caplog):
-    file_list = []
-    with stub_client("nsdrop") as nsdrop_client:
-        with stub_client(vendor) as vendor_client:
-            file_list.extend(
-                get_vendor_file_list(
-                    vendor=vendor,
-                    timedelta=datetime.timedelta(days=1),
-                    nsdrop_client=nsdrop_client,
-                    vendor_client=vendor_client,
-                )
-            )
-    assert len(file_list) == 0
-    assert "(NSDROP) Connecting to ftp.nsdrop.com via SFTP client" in caplog.text
-    assert (
-        f"({vendor.upper()}) Connecting to ftp.{vendor}.com via FTP client"
-        in caplog.text
-    )
-    assert f"({vendor.upper()}) Client session closed" in caplog.text
-    assert "(NSDROP) Client session closed" in caplog.text
+    monkeypatch.setattr("vendor_file_cli.validator.RecordModel", mock_validation)
+    return stub_record
 
 
 @pytest.mark.parametrize(
@@ -100,9 +35,14 @@ def test_get_vendor_file_list(stub_client, vendor, caplog):
         ("midwest_nypl", "MIDWEST_NYPL"),
     ],
 )
-def test_validate_file(stub_file, vendor, vendor_code, mock_sheet_config):
-    out_dict = validate_file(stub_file, vendor, test=True)
-    assert sorted([i for i in out_dict.keys()]) == sorted(
+def test_validate_file(stub_record, vendor, vendor_code, mock_sheet_service):
+    out_dict = validate_file(
+        file="foo.mrc",
+        file_stream=io.BytesIO(stub_record.as_marc21()),
+        vendor=vendor,
+        test=True,
+    )
+    assert sorted(out_dict.keys()) == sorted(
         [
             "valid",
             "record_number",

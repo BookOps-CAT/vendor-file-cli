@@ -1,10 +1,12 @@
+"""Utility functions used within commands."""
+
+import io
 import logging
 import os
-from typing import Generator, Optional, Union
+from collections.abc import Generator
 
 import pandas as pd
 import yaml
-from file_retriever import Client, File
 from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
@@ -13,18 +15,20 @@ from googleapiclient.discovery import build  # type: ignore
 from googleapiclient.errors import HttpError  # type: ignore
 from pymarc import MARCReader, Record
 
+from vendor_file_cli.client import Client
+
 logger = logging.getLogger(__name__)
 
 
 def configure_sheet() -> Credentials:
-    """
-    Get or update credentials for google sheets API and save token to file.
+    """Get or update credentials for google sheets API and save token to file.
 
     Args:
         None
 
     Returns:
         google.oauth2.credentials.Credentials: Credentials object for google sheet API.
+
     """
     scopes = [
         "https://www.googleapis.com/auth/spreadsheets",
@@ -55,31 +59,27 @@ def configure_sheet() -> Credentials:
         }
     }
 
-    try:
-        creds = Credentials.from_authorized_user_info(creds_dict)
-        if creds and creds.expired and creds.refresh_token:
-            creds.refresh(Request())
-        elif not creds or not creds.valid:
-            logger.debug(
-                "Token for Google Sheet API not found. Running credential config flow."
-            )
-            flow = InstalledAppFlow.from_client_config(flow_dict, scopes)
-            creds = flow.run_local_server()
-        return creds
-    except (ValueError, RefreshError) as e:
-        raise e
+    creds = Credentials.from_authorized_user_info(creds_dict)
+    if creds and creds.expired and creds.refresh_token:
+        creds.refresh(Request())
+    elif not creds or not creds.valid:
+        logger.debug(
+            "Token for Google Sheet API not found. Running credential config flow."
+        )
+        flow = InstalledAppFlow.from_client_config(flow_dict, scopes)
+        creds = flow.run_local_server()
+    return creds
 
 
 def connect(name: str) -> Client:
-    """
-    Create and return a `Client` object for the specified server using
-    credentials stored in env vars.
+    """Create and return a `Client` object for the specified server.
 
     Args:
         name: name of server (eg. EASTVIEW, NSDROP)
 
     Returns:
-        a `Client` object for the specified server
+        an open `Client` object
+
     """
     client_name = name.upper()
     return Client(
@@ -121,16 +121,11 @@ def create_logger_dict() -> dict:
             },
         },
         "loggers": {
-            "file_retriever": {
-                "handlers": ["stream", "file"],
-                "level": "DEBUG",
-                "propagate": False,
-            },
             "vendor_file_cli": {
                 "handlers": ["stream", "file"],
                 "level": "DEBUG",
                 "propagate": False,
-            },
+            }
         },
     }
 
@@ -159,28 +154,8 @@ def get_control_number(record: Record) -> str:
     return "None"
 
 
-def get_vendor_list() -> list[str]:
-    """
-    Read environment variables and return a list of vendors whose
-    credentials have been loaded.
-
-    Returns:
-        list of vendors (eg. EASTVIEW, LEILA) whose credentials have been loaded.
-    """
-    try:
-        hosts = [i for i in os.environ.keys() if i.endswith("_HOST")]
-        vendors = [i.split("_HOST")[0] for i in hosts if "NSDROP" not in i]
-        if vendors == []:
-            raise ValueError("No vendors found in environment variables.")
-        return vendors
-    except ValueError as e:
-        logger.error(str(e))
-        raise e
-
-
-def load_creds(config_path: Optional[str] = None) -> None:
-    """
-    Read yaml file with credentials and set as environment variables.
+def load_creds(config_path: str | None = None) -> None:
+    """Read yaml file with credentials and set as environment variables.
 
     Args:
         config_path: Path to .yaml file with credentials.
@@ -201,27 +176,26 @@ def load_creds(config_path: Optional[str] = None) -> None:
                 os.environ[k] = str(v)
     except ValueError as e:
         logger.error(str(e))
-        raise e
+        raise
 
 
-def read_marc_file_stream(file_obj: File) -> Generator[Record, None, None]:
-    """Read the records contained within filestream of File object using pymarc"""
-    fh = file_obj.file_stream.getvalue()
+def read_marc_file_stream(file_obj: io.BytesIO) -> Generator[Record]:
+    """Read the records contained within filestream of File object using pymarc."""
+    fh = file_obj.getvalue()
     reader = MARCReader(fh)
-    for record in reader:
-        yield record
+    yield from reader
 
 
-def write_data_to_sheet(values: dict, test: bool) -> Union[dict, None]:
-    """
-    Write output of validation to google sheet.
+def write_data_to_sheet(values: dict, test: bool) -> None:
+    """Write output of validation to google sheet.
 
     Args:
         values: dictionary containing validation output for a file.
         test: whether to write to test sheet.
 
     Returns:
-        dictionary containing response from google sheet API.
+        None
+
     """
     vendor_code = values["vendor_code"][0]
     file_name = values["file_name"][0]
@@ -258,7 +232,7 @@ def write_data_to_sheet(values: dict, test: bool) -> Union[dict, None]:
 
     try:
         creds = configure_sheet()
-        service = build("sheets", "v4", credentials=creds)
+        service = build("sheets", "v4", credentials=creds, cache_discovery=False)
         result = (
             service.spreadsheets()
             .values()
@@ -272,7 +246,8 @@ def write_data_to_sheet(values: dict, test: bool) -> Union[dict, None]:
             )
             .execute()
         )
-        return result
+        logger.info("Data written to Google Sheet: %s", result)
+        return
     except (ValueError, RefreshError) as e:
         logger.error(f"Unable to configure google sheet API credentials: {e}")
     except (HttpError, TimeoutError) as e:
@@ -280,4 +255,4 @@ def write_data_to_sheet(values: dict, test: bool) -> Union[dict, None]:
     logger.error(
         f"({vendor_code}) Validation data not written to google sheet for {file_name}."
     )
-    return None
+    return

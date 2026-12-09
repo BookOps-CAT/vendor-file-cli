@@ -1,15 +1,15 @@
+import io
 import os
 
 import pytest
-from file_retriever.connect import Client
 from pymarc import Field, Indicators, Subfield
 
+from vendor_file_cli.client import Client
 from vendor_file_cli.utils import (
     configure_sheet,
     connect,
     create_logger_dict,
     get_control_number,
-    get_vendor_list,
     load_creds,
     read_marc_file_stream,
     write_data_to_sheet,
@@ -44,23 +44,6 @@ def test_configure_sheet_generate_new_creds(mock_sheet_config_no_creds, caplog):
     )
 
 
-def test_configure_sheet_no_creds(mock_sheet_config_no_creds, caplog):
-    creds = configure_sheet()
-    assert creds.token == "foo"
-    assert creds.valid is True
-    assert creds.expired is False
-    assert creds.refresh_token is not None
-    assert (
-        "Token for Google Sheet API not found. Running credential config flow."
-        in caplog.text
-    )
-
-
-def test_configure_sheet_invalid_creds(mock_sheet_config_invalid_creds, caplog):
-    with pytest.raises(ValueError):
-        configure_sheet()
-
-
 def test_connect(stub_client):
     client = connect("leila")
     assert client.name == "LEILA"
@@ -72,11 +55,9 @@ def test_connect(stub_client):
 
 def test_create_logger_dict(cli_runner):
     logger_dict = create_logger_dict()
-    assert sorted(list(logger_dict["formatters"].keys())) == sorted(["basic", "json"])
-    assert sorted(list(logger_dict["handlers"].keys())) == sorted(["stream", "file"])
-    assert sorted(list(logger_dict["loggers"].keys())) == sorted(
-        ["file_retriever", "vendor_file_cli"]
-    )
+    assert sorted(logger_dict["formatters"].keys()) == sorted(["basic", "json"])
+    assert sorted(logger_dict["handlers"].keys()) == sorted(["stream", "file"])
+    assert sorted(logger_dict["loggers"].keys()) == sorted(["vendor_file_cli"])
 
 
 def test_get_control_number(stub_record):
@@ -142,19 +123,6 @@ def test_get_control_number_none(stub_record, field):
     assert control_no == "None"
 
 
-def test_get_vendor_list():
-    vendor_list = get_vendor_list()
-    assert sorted(vendor_list) == sorted(
-        ["LEILA", "MIDWEST_NYPL", "BAKERTAYLOR_BPL", "EASTVIEW"]
-    )
-
-
-def test_get_vendor_list_no_env_vars_set(unset_env_var):
-    with pytest.raises(ValueError) as exc:
-        get_vendor_list()
-    assert "No vendors found in environment variables." in str(exc.value)
-
-
 def test_load_creds(mock_open_file):
     load_creds()
     assert os.environ["NSDROP_HOST"] == "ftp.nsdrop.com"
@@ -189,37 +157,28 @@ def test_load_creds_file_not_found(mocker):
     assert "Vendor credentials file not found." in str(exc.value)
 
 
-def test_read_marc_file_stream(stub_file):
-    stream = read_marc_file_stream(stub_file)
+def test_read_marc_file_stream(stub_record):
+    stream = read_marc_file_stream(io.BytesIO(stub_record.as_marc21()))
     assert stream is not None
     assert stream.__next__().get_fields("001")[0].data == "on1381158740"
-    records = [i for i in read_marc_file_stream(stub_file)]
+    records = list(read_marc_file_stream(io.BytesIO(stub_record.as_marc21())))
     assert len(records) == 1
 
 
-def test_write_data_to_sheet(mock_sheet_config):
-    data = write_data_to_sheet(
-        {"file_name": ["foo.mrc"], "vendor_code": ["FOO"]}, test=False
-    )
-    keys = data.keys()
-    assert sorted(list(keys)) == sorted(["spreadsheetId", "tableRange"])
+def test_write_data_to_sheet(mock_sheet_service, caplog):
+    write_data_to_sheet({"file_name": ["foo.mrc"], "vendor_code": ["FOO"]}, test=False)
+    assert "Data written to Google Sheet: " in caplog.messages[0]
 
 
-def test_write_data_to_sheet_test(mock_sheet_config):
-    data = write_data_to_sheet(
-        {"file_name": ["foo.mrc"], "vendor_code": ["FOO"]}, test=True
-    )
-    keys = data.keys()
-    assert sorted(list(keys)) == sorted(["spreadsheetId", "tableRange"])
+def test_write_data_to_sheet_test(mock_sheet_service, caplog):
+    write_data_to_sheet({"file_name": ["foo.mrc"], "vendor_code": ["FOO"]}, test=True)
+    assert "Data written to Google Sheet: " in caplog.messages[0]
 
 
 def test_write_data_to_sheet_timeout_error(
     mock_sheet_config, mock_sheet_timeout_error, caplog
 ):
-    data = write_data_to_sheet(
-        {"file_name": ["foo.mrc"], "vendor_code": ["FOO"]}, test=False
-    )
-    assert data is None
+    write_data_to_sheet({"file_name": ["foo.mrc"], "vendor_code": ["FOO"]}, test=False)
     assert "Unable to send data to google sheet:" in caplog.text
     assert (
         "(FOO) Validation data not written to google sheet for foo.mrc." in caplog.text
