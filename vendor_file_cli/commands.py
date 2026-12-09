@@ -27,7 +27,6 @@ def get_vendor_files(vendor: str, days: int = 0, test: bool = False) -> None:
         None
 
     """
-    vendor_dst = f"NSDROP/vendor_records/{vendor.lower()}"
     with connect("nsdrop") as nsdrop_client:
         with connect(vendor) as vendor_client:
             files = get_vendor_file_list(
@@ -47,9 +46,4 @@ def get_vendor_files(vendor: str, days: int = 0, test: bool = False) -> None:
                     vendor_client=vendor_client,
                     nsdrop_client=nsdrop_client,
                     test=test,
-                )
-            if len(files) > 0:
-                logger.info(
-                    f"({nsdrop_client.name}) {len(files)} file(s) "
-                    f"copied to `{vendor_dst}`"
                 )

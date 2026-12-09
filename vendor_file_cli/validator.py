@@ -64,11 +64,6 @@ def get_vendor_file_list(
     includes files that are not already present in the NSDROP directory. The
     list of files is filtered based on the timedelta provided.
 
-    If the vendor is MIDWEST_NYPL, the directories are compared using just
-    the file names and then a list of FileInfo objects is created from the
-    list of file names. This is due to the fact that there are nearly 10k files
-    on the MIDWEST_NYPL server.
-
     Args:
 
         vendor: name of vendor
