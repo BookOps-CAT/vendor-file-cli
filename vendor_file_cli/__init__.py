@@ -40,15 +40,7 @@ def vendor_file_cli() -> None:
     type=int,
     help="How many days back to retrieve files.",
 )
-@click.option(
-    "--hours",
-    "-h",
-    "hours",
-    default=0,
-    type=int,
-    help="How many hours back to retrieve files.",
-)
-def get_recent_vendor_files(vendor: str, days: int, hours: int) -> None:
+def get_recent_vendor_files(vendor: str, days: int) -> None:
     """
     Retrieve files from remote server for specified vendor(s).
 
@@ -57,14 +49,12 @@ def get_recent_vendor_files(vendor: str, days: int, hours: int) -> None:
             name of vendor to retrieve files from
         days:
             number of days to go back and retrieve files from
-        hours:
-            number of hours to go back and retrieve files from
 
     Returns:
         None
 
     """
-    get_vendor_files(vendor=vendor, days=days, hours=hours)
+    get_vendor_files(vendor=vendor, days=days)
 
 
 def main() -> None:

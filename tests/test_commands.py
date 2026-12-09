@@ -13,7 +13,7 @@ def test_get_vendor_files(stub_client, caplog):
 
 
 def test_get_vendor_files_no_files(stub_client, caplog):
-    get_vendor_files(vendor="eastview", days=1, hours=1)
+    get_vendor_files(vendor="eastview", days=1)
     assert "(NSDROP) Connecting to ftp.nsdrop.com via SFTP client" in caplog.text
     assert "(EASTVIEW) Connecting to ftp.eastview.com via SFTP client" in caplog.text
     assert "(EASTVIEW) 0 file(s) on EASTVIEW server to copy to NSDROP" in caplog.text
