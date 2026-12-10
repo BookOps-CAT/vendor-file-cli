@@ -180,7 +180,13 @@ class ftpClient:
                 .replace(tzinfo=datetime.UTC)
                 .timestamp()
             )
-            files.append({"file_name": name, "file_size": size, "file_mtime": mtime})
+            files.append(
+                {
+                    "file_name": os.path.basename(name),
+                    "file_size": size,
+                    "file_mtime": mtime,
+                }
+            )
         return files
 
     def list_file_names(self, dir: str) -> list[str]:
